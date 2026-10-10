@@ -15,7 +15,7 @@ Y_MAX = 4095
 DEAD = 300
 
 MAX_LIN = 0.12
-MAX_ANG = 0.8
+MAX_ANG = 0.4
 
 PORT = '/dev/ttyACM0'
 
@@ -54,9 +54,16 @@ class Joy(Node):
 
     def tick(self):
 
-        try:
-            line = self.ser.readline().decode().strip()
+        line = None
+        while self.ser.in_waiting:
+            raw = self.ser.readline().decode().strip()
+            if raw:
+                line = raw
 
+        if line is None:
+            return
+
+        try:
             p = line.split(',')
 
             if len(p) != 3:

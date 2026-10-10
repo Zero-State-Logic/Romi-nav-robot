@@ -17,8 +17,9 @@
 #define RR_IN1 33
 #define RR_IN2 32
 #define RR_EN  14
-#define MAXP 160
+#define MAXP 240
 #define MINP 90
+#define STRAFE_BOOST_MAXP 255
 
 rcl_subscription_t sub;
 geometry_msgs__msg__Twist msg;
@@ -26,25 +27,27 @@ rclc_support_t support; rcl_allocator_t alloc; rcl_node_t node; rclc_executor_t 
 enum st {WAIT,AV,CON,DIS} state; unsigned long lastCmd=0;
 
 int shape(float v){int p=(int)(fabs(v)*MAXP);if(p==0)return 0;if(p<MINP)p=MINP;if(p>MAXP)p=MAXP;return v<0?-p:p;}
+int shapeBoost(float v){int p=(int)(fabs(v)*STRAFE_BOOST_MAXP);if(p==0)return 0;if(p<MINP)p=MINP;if(p>STRAFE_BOOST_MAXP)p=STRAFE_BOOST_MAXP;return v<0?-p:p;}
 void drive(int i1,int i2,int en,int s){
   if(s>0){digitalWrite(i1,HIGH);digitalWrite(i2,LOW);}
   else if(s<0){digitalWrite(i1,LOW);digitalWrite(i2,HIGH);}
   else{digitalWrite(i1,LOW);digitalWrite(i2,LOW);}
   analogWrite(en,abs(s));
 }
-void wheels(float fl,float rl,float fr,float rr){
+void wheels(float fl,float rl,float fr,float rr,bool boostCross){
   drive(FL_IN1,FL_IN2,FL_EN,shape(fl));
-  drive(RL_IN1,RL_IN2,RL_EN,shape(rl));
-  drive(FR_IN1,FR_IN2,FR_EN,-shape(fr));
+  drive(RL_IN1,RL_IN2,RL_EN, boostCross?shapeBoost(rl):shape(rl));
+  drive(FR_IN1,FR_IN2,FR_EN, boostCross?-shapeBoost(fr):-shape(fr));
   drive(RR_IN1,RR_IN2,RR_EN,-shape(rr));
 }
 void cb(const void*mi){
   const geometry_msgs__msg__Twist*m=(const geometry_msgs__msg__Twist*)mi;
   float x=m->linear.x, y=m->linear.y, w=m->angular.z; float s=0.12;
+  bool pureStrafe = (y!=0 && x==0 && w==0);
   float fl=(x - y - w)/s, fr=(x + y + w)/s, rl=(x + y - w)/s, rr=(x - y + w)/s;
   float mx=fmax(fmax(fabs(fl),fabs(fr)),fmax(fabs(rl),fabs(rr)));
   if(mx>1.0){fl/=mx;fr/=mx;rl/=mx;rr/=mx;}
-  wheels(fl,rl,fr,rr); lastCmd=millis();
+  wheels(fl,rl,fr,rr,pureStrafe); lastCmd=millis();
 }
 bool create(){
   alloc=rcl_get_default_allocator();
@@ -60,7 +63,7 @@ void destroy(){
   rmw_uros_set_context_entity_destroy_session_timeout(rc,0);
   rcl_subscription_fini(&sub,&node);rclc_executor_fini(&exec);rcl_node_fini(&node);rclc_support_fini(&support);
 }
-void pins(){int p[]={FL_IN1,FL_IN2,FL_EN,RL_IN1,RL_IN2,RL_EN,FR_IN1,FR_IN2,FR_EN,RR_IN1,RR_IN2,RR_EN};for(int x:p)pinMode(x,OUTPUT);wheels(0,0,0,0);}
+void pins(){int p[]={FL_IN1,FL_IN2,FL_EN,RL_IN1,RL_IN2,RL_EN,FR_IN1,FR_IN2,FR_EN,RR_IN1,RR_IN2,RR_EN};for(int x:p)pinMode(x,OUTPUT);wheels(0,0,0,0,false);}
 void setup(){pins();set_microros_transports();state=WAIT;}
 void loop(){
   switch(state){
@@ -69,8 +72,8 @@ void loop(){
     case CON:
       if(RMW_RET_OK!=rmw_uros_ping_agent(100,1)){state=DIS;break;}
       rclc_executor_spin_some(&exec,RCL_MS_TO_NS(10));
-      if(millis()-lastCmd>500)wheels(0,0,0,0);
+      if(millis()-lastCmd>500)wheels(0,0,0,0,false);
       break;
-    case DIS: wheels(0,0,0,0); destroy(); state=WAIT; break;
+    case DIS: wheels(0,0,0,0,false); destroy(); state=WAIT; break;
   }
 }
